@@ -1,0 +1,441 @@
+// VyomaaInteractiveDashboard.jsx
+import React, { useMemo, useState } from "react";
+import { motion } from "framer-motion";
+import {
+  ResponsiveContainer,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  Tooltip,
+  BarChart,
+  Bar,
+  PieChart,
+  Pie,
+  Cell,
+  Legend,
+} from "recharts";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+
+/**
+ * Interactive dashboard showing:
+ * - Monthly generation per site (Jan-Dec 2024)
+ * - Derived Specific Yield, ESH, PR, estimated GHI
+ * - Multi-site parameter comparison
+ *
+ * Note: ESH and GHI are estimated for visualization:
+ *    specificYield = generation (kWh) / capacity (kWp)
+ *    ESH (hrs/day) = specificYield / daysInMonth
+ *    GHI ≈ ESH (kWh/m²/day) — replace with measured GHI if available
+ */
+
+// Site capacities (kWp)
+const SITE_INFO = {
+  "AITAM (242.4kW)": 242.4,
+  "Arjun Das (Durgapur) 106.6kW": 106.6,
+  "HALDIRAMS (ALAMPUR) 398.3kW": 398.3,
+  "HALDIRAMS (SINGUR) 554.8kW": 554.8,
+  "JNMC (908kW)": 908,
+};
+
+// 12-month data for 2024 (month label, site, generation kWh, cuf %, pr%)
+const RAW_DATA_2024 = [
+  // AITAM
+  { month: "Jan-24", site: "AITAM (242.4kW)", generation: 20038, cuf: 11.11, pr: 80 },
+  { month: "Feb-24", site: "AITAM (242.4kW)", generation: 22880, cuf: 13.56, pr: 80 },
+  { month: "Mar-24", site: "AITAM (242.4kW)", generation: 24862, cuf: 13.78, pr: 80 },
+  { month: "Apr-24", site: "AITAM (242.4kW)", generation: 24746, cuf: 14.17, pr: 80 },
+  { month: "May-24", site: "AITAM (242.4kW)", generation: 25006, cuf: 13.86, pr: 80 },
+  { month: "Jun-24", site: "AITAM (242.4kW)", generation: 20931, cuf: 11.99, pr: 80 },
+  { month: "Jul-24", site: "AITAM (242.4kW)", generation: 17551, cuf: 9.73, pr: 80 },
+  { month: "Aug-24", site: "AITAM (242.4kW)", generation: 18249, cuf: 10.11, pr: 80 },
+  { month: "Sep-24", site: "AITAM (242.4kW)", generation: 19472, cuf: 11.15, pr: 80 },
+  { month: "Oct-24", site: "AITAM (242.4kW)", generation: 24337, cuf: 13.49, pr: 80 },
+  { month: "Nov-24", site: "AITAM (242.4kW)", generation: 21360, cuf: 12.23, pr: 80 },
+  { month: "Dec-24", site: "AITAM (242.4kW)", generation: 15591, cuf: 8.64, pr: 80 },
+
+  // Arjun Das
+  { month: "Jan-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 3912, cuf: 4.93, pr: 80 },
+  { month: "Feb-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 4545, cuf: 6.12, pr: 80 },
+  { month: "Mar-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 9471, cuf: 11.94, pr: 80 },
+  { month: "Apr-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 9319, cuf: 12.14, pr: 80 },
+  { month: "May-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 10399, cuf: 13.11, pr: 80 },
+  { month: "Jun-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 9971, cuf: 12.99, pr: 80 },
+  { month: "Jul-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 9732, cuf: 12.27, pr: 80 },
+  { month: "Aug-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 7255, cuf: 9.14, pr: 80 },
+  { month: "Sep-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 7492, cuf: 9.76, pr: 80 },
+  { month: "Oct-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 4080, cuf: 5.14, pr: 80 },
+  { month: "Nov-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 4561, cuf: 5.94, pr: 80 },
+  { month: "Dec-24", site: "Arjun Das (Durgapur) 106.6kW", generation: 1995, cuf: 2.51, pr: 80 },
+
+  // Haldirams Alampur
+  { month: "Jan-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 24610, cuf: 8.3, pr: 80 },
+  { month: "Feb-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 28970, cuf: 10.5, pr: 80 },
+  { month: "Mar-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 36081, cuf: 12.2, pr: 80 },
+  { month: "Apr-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 39532, cuf: 13.8, pr: 80 },
+  { month: "May-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 37495, cuf: 12.7, pr: 80 },
+  { month: "Jun-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 33377, cuf: 11.6, pr: 80 },
+  { month: "Jul-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 28868, cuf: 9.7, pr: 80 },
+  { month: "Aug-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 23387, cuf: 7.9, pr: 80 },
+  { month: "Sep-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 24432, cuf: 8.5, pr: 80 },
+  { month: "Oct-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 23038, cuf: 7.8, pr: 80 },
+  { month: "Nov-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 14140, cuf: 4.9, pr: 80 },
+  { month: "Dec-24", site: "HALDIRAMS (ALAMPUR) 398.3kW", generation: 16651, cuf: 5.6, pr: 80 },
+
+  // Haldirams Singur
+  { month: "Jan-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 26682, cuf: 6.5, pr: 80 },
+  { month: "Feb-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 40003, cuf: 10.4, pr: 80 },
+  { month: "Mar-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 48106, cuf: 11.7, pr: 80 },
+  { month: "Apr-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 27427, cuf: 6.9, pr: 80 },
+  { month: "May-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 18257, cuf: 4.4, pr: 80 },
+  { month: "Jun-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 17874, cuf: 4.5, pr: 80 },
+  { month: "Jul-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 26714, cuf: 6.5, pr: 80 },
+  { month: "Aug-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 31407, cuf: 7.6, pr: 80 },
+  { month: "Sep-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 32905, cuf: 8.2, pr: 80 },
+  { month: "Oct-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 33481, cuf: 8.1, pr: 80 },
+  { month: "Nov-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 32050, cuf: 8.0, pr: 80 },
+  { month: "Dec-24", site: "HALDIRAMS (SINGUR) 554.8kW", generation: 24987, cuf: 6.1, pr: 80 },
+
+  // JNMC
+  { month: "Jan-24", site: "JNMC (908kW)", generation: 76487, cuf: 11.32, pr: 80 },
+  { month: "Feb-24", site: "JNMC (908kW)", generation: 74049, cuf: 11.72, pr: 80 },
+  { month: "Mar-24", site: "JNMC (908kW)", generation: 86783, cuf: 12.85, pr: 80 },
+  { month: "Apr-24", site: "JNMC (908kW)", generation: 73668, cuf: 11.27, pr: 80 },
+  { month: "May-24", site: "JNMC (908kW)", generation: 75833, cuf: 11.23, pr: 80 },
+  { month: "Jun-24", site: "JNMC (908kW)", generation: 50558, cuf: 7.73, pr: 80 },
+  { month: "Jul-24", site: "JNMC (908kW)", generation: 36870, cuf: 5.46, pr: 80 },
+  { month: "Aug-24", site: "JNMC (908kW)", generation: 56864, cuf: 8.42, pr: 80 },
+  { month: "Sep-24", site: "JNMC (908kW)", generation: 65841, cuf: 10.07, pr: 80 },
+  { month: "Oct-24", site: "JNMC (908kW)", generation: 80002, cuf: 11.84, pr: 80 },
+  { month: "Nov-24", site: "JNMC (908kW)", generation: 107707, cuf: 16.47, pr: 80 },
+  { month: "Dec-24", site: "JNMC (908kW)", generation: 100002, cuf: 14.8, pr: 80 },
+];
+
+const MONTH_DAYS = {
+  "Jan-24": 31, "Feb-24": 29, "Mar-24": 31, "Apr-24": 30,
+  "May-24": 31, "Jun-24": 30, "Jul-24": 31, "Aug-24": 31,
+  "Sep-24": 30, "Oct-24": 31, "Nov-24": 30, "Dec-24": 31
+};
+
+const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6"];
+
+export default function VyomaaInteractiveDashboard() {
+  const [siteFilter, setSiteFilter] = useState("All Sites");
+  const [param, setParam] = useState("generation"); // generation | specificYield | cuf | esh | pr | ghi
+  const [data, setData] = useState(RAW_DATA_2024);
+
+  // Compute derived metrics for each row
+  const enriched = useMemo(() => {
+    return data.map((r) => {
+      const capacity = SITE_INFO[r.site] || 1;
+      const days = MONTH_DAYS[r.month] || 30;
+      const specificYield = r.generation / capacity; // kWh/kWp (monthly)
+      const esh = specificYield / days; // kWh/kWp/day ~ equivalent sun hours/day (estimate)
+      const pr = r.pr ?? 80; // performance ratio (percent)
+      const ghi = esh; // estimated GHI (kWh/m^2/day). Replace with measured GHI if available.
+      return {
+        ...r,
+        specificYield: Number(specificYield.toFixed(3)),
+        esh: Number(esh.toFixed(3)),
+        pr: Number(pr),
+        ghi: Number(ghi.toFixed(3)),
+      };
+    });
+  }, [data]);
+
+  // List of unique months in order
+  const months = useMemo(() => [...new Set(enriched.map((d) => d.month))], [enriched]);
+
+  // Site list
+  const sites = useMemo(() => {
+    const s = [...new Set(enriched.map((d) => d.site))];
+    return ["All Sites", ...s];
+  }, [enriched]);
+
+  // Aggregated series for a given site or all sites
+  const seriesByMonth = useMemo(() => {
+    // If specific site selected => return that site's monthly series
+    if (siteFilter !== "All Sites") {
+      return months.map((m) => {
+        const row = enriched.find((d) => d.month === m && d.site === siteFilter);
+        return {
+          month: m,
+          generation: row ? row.generation : 0,
+          specificYield: row ? row.specificYield : 0,
+          cuf: row ? row.cuf : 0,
+          esh: row ? row.esh : 0,
+          pr: row ? row.pr : 0,
+          ghi: row ? row.ghi : 0,
+        };
+      });
+    }
+    // All Sites => sum generation and average other params weighted by capacity
+    return months.map((m) => {
+      const rows = enriched.filter((d) => d.month === m);
+      const totalGen = rows.reduce((a, b) => a + b.generation, 0);
+      // For specificYield average weighted by capacity
+      const totalSpecificYieldWeighted = rows.reduce((acc, r) => {
+        const cap = SITE_INFO[r.site] || 1;
+        return acc + r.specificYield * cap;
+      }, 0);
+      const totalCap = rows.reduce((acc, r) => acc + (SITE_INFO[r.site] || 0), 0);
+      const avgSpecificYield = totalCap ? totalSpecificYieldWeighted / totalCap : 0;
+      // average CUF (capacity-weighted)
+      const avgCuf = totalCap ? rows.reduce((acc, r) => acc + r.cuf * (SITE_INFO[r.site] || 0), 0) / totalCap : 0;
+      const avgEsh = avgSpecificYield / (MONTH_DAYS[m] || 30);
+      const avgPr = rows.length ? rows.reduce((acc, r) => acc + r.pr, 0) / rows.length : 0;
+      const avgGhi = avgEsh;
+      return {
+        month: m,
+        generation: Math.round(totalGen),
+        specificYield: Number(avgSpecificYield.toFixed(3)),
+        cuf: Number(avgCuf.toFixed(2)),
+        esh: Number(avgEsh.toFixed(3)),
+        pr: Number(avgPr.toFixed(2)),
+        ghi: Number(avgGhi.toFixed(3)),
+      };
+    });
+  }, [enriched, siteFilter, months]);
+
+  // Site totals for the year (for bar/pie)
+  const siteAnnualTotals = useMemo(() => {
+    const grouped = {};
+    enriched.forEach((r) => {
+      grouped[r.site] = (grouped[r.site] || 0) + r.generation;
+    });
+    return Object.entries(grouped).map(([site, generation], idx) => ({
+      site,
+      generation: Math.round(generation),
+      color: COLORS[idx % COLORS.length],
+    }));
+  }, [enriched]);
+
+  // Multi-site parameter series for comparison (per month)
+  const multiParamSeries = useMemo(() => {
+    // produce an array of objects per month with site-level values for the chosen param
+    return months.map((m) => {
+      const monthObj = { month: m };
+      Object.keys(SITE_INFO).forEach((site) => {
+        const row = enriched.find((d) => d.month === m && d.site === site);
+        monthObj[site] = row ? row[param] : 0;
+      });
+      return monthObj;
+    });
+  }, [enriched, months, param]);
+
+  // Helper: export CSV of siteAnnualTotals or enriched series
+  const exportCSV = (type = "enriched") => {
+    let csv = "";
+    if (type === "enriched") {
+      const header = "month,site,generation,specificYield(c/kWp),cuf(%),esh(hr/day),pr(%),ghi(kWh/m2/day)\n";
+      csv += header;
+      enriched.forEach((r) => {
+        csv += `${r.month},${r.site},${r.generation},${r.specificYield},${r.cuf},${r.esh},${r.pr},${r.ghi}\n`;
+      });
+    } else {
+      csv += "site,generation\n";
+      siteAnnualTotals.forEach((s) => {
+        csv += `${s.site},${s.generation}\n`;
+      });
+    }
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = type === "enriched" ? "vyomaa_enriched_2024.csv" : "vyomaa_site_annual_totals_2024.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="p-6 bg-gray-50 min-h-screen">
+      <motion.h1
+        initial={{ opacity: 0, y: -10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3 }}
+        className="text-2xl md:text-3xl font-bold text-center text-sky-700 mb-6"
+      >
+        Vyomaa Energy — 2024 Site Comparison Dashboard (Interactive)
+      </motion.h1>
+
+      <div className="max-w-6xl mx-auto">
+        {/* Controls */}
+        <div className="flex flex-col md:flex-row gap-3 md:gap-6 items-center justify-between mb-4">
+          <div className="flex gap-3 items-center">
+            <label className="text-sm font-medium">Site</label>
+            <select
+              value={siteFilter}
+              onChange={(e) => setSiteFilter(e.target.value)}
+              className="border rounded px-3 py-1"
+            >
+              {sites.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex gap-3 items-center">
+            <label className="text-sm font-medium">Parameter</label>
+            <select
+              value={param}
+              onChange={(e) => setParam(e.target.value)}
+              className="border rounded px-3 py-1"
+            >
+              <option value="generation">Generation (kWh)</option>
+              <option value="specificYield">Specific Yield (kWh/kWp)</option>
+              <option value="cuf">CUF (%)</option>
+              <option value="esh">ESH (hrs/day)</option>
+              <option value="pr">PR (%)</option>
+              <option value="ghi">GHI (kWh/m²/day) — estimated</option>
+            </select>
+          </div>
+
+          <div className="flex gap-2">
+            <Button onClick={() => exportCSV("enriched")} className="bg-sky-600 hover:bg-sky-700 text-white">
+              Export All Rows (CSV)
+            </Button>
+            <Button onClick={() => exportCSV("annual")} className="bg-emerald-600 hover:bg-emerald-700 text-white">
+              Export Annual Totals (CSV)
+            </Button>
+          </div>
+        </div>
+
+        {/* Summary cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <Card>
+            <CardContent>
+              <div className="text-sm text-gray-500">Selected Site</div>
+              <div className="text-xl font-semibold">{siteFilter}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent>
+              <div className="text-sm text-gray-500">Selected Parameter</div>
+              <div className="text-xl font-semibold">{param}</div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardContent>
+              <div className="text-sm text-gray-500">Annual Generation (All sites)</div>
+              <div className="text-xl font-semibold">
+                {siteAnnualTotals.reduce((a, s) => a + s.generation, 0).toLocaleString()} kWh
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Charts Row 1: Monthly series (line) */}
+        <Card>
+          <CardContent>
+            <h3 className="font-semibold mb-2">
+              {siteFilter === "All Sites" ? "All Sites (aggregated) — Monthly" : `${siteFilter} — Monthly`}
+            </h3>
+            <div style={{ width: "100%", height: 320 }}>
+              <ResponsiveContainer>
+                <LineChart data={seriesByMonth}>
+                  <XAxis dataKey="month" />
+                  <YAxis />
+                  <Tooltip />
+                  {siteFilter === "All Sites" ? (
+                    // show generation line and selected param line
+                    <>
+                      <Line type="monotone" dataKey="generation" name="Generation (kWh)" stroke="#3b82f6" strokeWidth={2} />
+                      <Line
+                        type="monotone"
+                        dataKey={param}
+                        name={param}
+                        stroke="#ef4444"
+                        strokeWidth={2}
+                      />
+                    </>
+                  ) : (
+                    <>
+                      <Line type="monotone" dataKey="generation" name="Generation (kWh)" stroke="#3b82f6" strokeWidth={2} />
+                      <Line type="monotone" dataKey={param} name={param} stroke="#10b981" strokeWidth={2} />
+                    </>
+                  )}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Charts Row 2: Parameter comparison (multi-site) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+          <Card>
+            <CardContent>
+              <h3 className="font-semibold mb-2">Parameter Comparison — Monthly ({param})</h3>
+              <div style={{ width: "100%", height: 320 }}>
+                <ResponsiveContainer>
+                  <LineChart data={multiParamSeries}>
+                    <XAxis dataKey="month" />
+                    <YAxis />
+                    <Tooltip />
+                    <Legend />
+                    {Object.keys(SITE_INFO).map((site, idx) => (
+                      <Line
+                        key={site}
+                        type="monotone"
+                        dataKey={site}
+                        name={site.split("(")[0].trim()}
+                        stroke={COLORS[idx % COLORS.length]}
+                        strokeWidth={2}
+                        dot={false}
+                      />
+                    ))}
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Site-wise totals: Bar + Pie */}
+          <Card>
+            <CardContent>
+              <h3 className="font-semibold mb-2">Site-wise Annual Generation (2024)</h3>
+              <div style={{ width: "100%", height: 200 }} className="mb-2">
+                <ResponsiveContainer>
+                  <BarChart data={siteAnnualTotals}>
+                    <XAxis dataKey="site" tick={{ fontSize: 11 }} interval={0} angle={-25} textAnchor="end" height={70} />
+                    <YAxis />
+                    <Tooltip />
+                    <Bar dataKey="generation" fill="#10b981" radius={[6, 6, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              <div style={{ width: "100%", height: 220 }}>
+                <ResponsiveContainer>
+                  <PieChart>
+                    <Pie
+                      data={siteAnnualTotals}
+                      dataKey="generation"
+                      nameKey="site"
+                      cx="50%"
+                      cy="50%"
+                      outerRadius={80}
+                      label={(entry) => entry.site.split("(")[0].trim()}
+                    >
+                      {siteAnnualTotals.map((entry, i) => (
+                        <Cell key={entry.site} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <Tooltip formatter={(value) => `${value.toLocaleString()} kWh`} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Footer / Notes */}
+        <div className="text-sm text-gray-600 mt-4">
+          <p><strong>Notes:</strong> Specific Yield = generation (kWh) / capacity (kWp). ESH = Specific Yield / days in month (approx). GHI shown is estimated from ESH for comparative visualization — replace with measured GHI if available.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
